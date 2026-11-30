@@ -1,0 +1,247 @@
+diff --git a/src/main.js b/src/main.js
+index 58505c7..06aeaec 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -18,9 +18,9 @@ const DEF = {
+ };
+ const FIELDS = {
+   label: ['text', 'fs', 'color'], button: ['text', 'fs', 'color', 'bg', 'r'], slider: ['v', 'bg', 'acc'],
+-  arc: ['v', 'bg', 'acc'], switch: ['bg', 'acc'], bar: ['v', 'bg', 'acc'], obj: ['bg', 'r'],
++  arc: ['v', 'bg', 'acc'], switch: ['on', 'bg', 'acc'], bar: ['v', 'bg', 'acc'], obj: ['bg', 'r'],
+ };
+-const LBL = { text: 'Текст', fs: 'Шрифт Montserrat', color: 'Цвет текста', bg: 'Цвет фона', acc: 'Цвет акцента', r: 'Скругление', v: 'Значение 0–100' };
++const LBL = { text: 'Текст', fs: 'Шрифт Montserrat', color: 'Цвет текста', bg: 'Цвет фона', acc: 'Цвет акцента', r: 'Скругление', v: 'Значение 0–100', on: 'Включён' };
+ const FONTS = [14, 20, 28, 36, 48];
+ 
+ const APP_C = `#include "lvgl.h"
+@@ -40,6 +40,21 @@ void app_init(void)
+ }
+ `;
+ 
++const RES = new Set(['scr', 'main', 'auto', 'break', 'case', 'char', 'const', 'continue', 'default', 'do', 'double', 'else', 'enum', 'extern', 'float', 'for', 'goto', 'if', 'int', 'long', 'register', 'return', 'short', 'signed', 'sizeof', 'static', 'struct', 'switch', 'typedef', 'union', 'unsigned', 'void', 'volatile', 'while']);
++/* имя в коде: только [A-Za-z0-9_], не с цифры, не ключевое слово, уникальное */
++function uname(items, idx, v) {
++  let b = String(v || '').replace(/[^A-Za-z0-9_]/g, '_') || items[idx].type;
++  if (/^\d/.test(b) || RES.has(b)) b = '_' + b;
++  let n = b, k = 2;
++  while (items.some((o, j) => j !== idx && o.name === n)) n = b + k++;
++  return n;
++}
++/* чинит проект из localStorage / project.json: недостающие поля, неизвестные типы, дубли имён */
++function normalize(j) {
++  const items = (Array.isArray(j.items) ? j.items : []).filter((i) => i && DEF[i.type]).map((i) => ({ x: 20, y: 20, ...DEF[i.type], ...i }));
++  items.forEach((i, n) => { i.name = uname(items, n, i.name); });
++  return { name: 'watch-ui', ver: 8, w: 410, h: 502, bg: '#000000', app: APP_C, ...j, items };
++}
+ let S = load(), sel = null, tab = 'canvas';
+ function fresh() {
+   const items = [];
+@@ -49,7 +64,7 @@ function fresh() {
+   return { name: 'watch-ui', ver: 8, w: 410, h: 502, bg: '#000000', app: APP_C, items };
+ }
+ function load() {
+-  try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.items) return j; } catch (e) { /* пусто */ }
++  try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.items) return normalize(j); } catch (e) { /* пусто */ }
+   return fresh();
+ }
+ function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* нет места */ } }
+@@ -68,6 +83,7 @@ document.querySelector('#app').innerHTML = `
+   <input class="n" id="pname" aria-label="Название проекта" size="14">
+   <select id="ver" aria-label="Версия LVGL"><option value="8">LVGL 8.x</option><option value="9">LVGL 9.x</option></select>
+   <span class="sp"></span>
++  <button id="bUndo" title="Отменить (Ctrl+Z)" aria-label="Отменить">↶</button><button id="bRedo" title="Повторить (Ctrl+Shift+Z)" aria-label="Повторить">↷</button>
+   <button id="bImp">Открыть</button>
+   <button id="bZip" class="pri">Скачать ZIP</button>
+   <button id="bReset">Сброс</button>
+@@ -105,7 +121,7 @@ function inner(i) {
+       const s = Math.min(i.w, i.h), c = s / 2, r = c - 10;
+       return `<svg width="${i.w}" height="${i.h}" fill="none" stroke-linecap="round" stroke-width="14"><path d="${arcPath(c, c, r, 135, 405)}" stroke="${i.bg}"/>${i.v > 0 ? `<path d="${arcPath(c, c, r, 135, 135 + 2.7 * Math.min(i.v, 99.9))}" stroke="${i.acc}"/>` : ''}</svg>`;
+     }
+-    case 'switch': return `<div style="position:relative;width:100%;height:100%;background:${i.bg};border-radius:${i.h}px"><div style="position:absolute;inset:0;background:${i.acc};border-radius:${i.h}px"></div><span style="position:absolute;right:3px;top:3px;bottom:3px;aspect-ratio:1;border-radius:50%;background:#fff"></span></div>`;
++    case 'switch': { const on = +i.on; return `<div style="position:relative;width:100%;height:100%;background:${i.bg};border-radius:${i.h}px">${on ? `<div style="position:absolute;inset:0;background:${i.acc};border-radius:${i.h}px"></div>` : ''}<span style="position:absolute;${on ? 'right' : 'left'}:3px;top:3px;bottom:3px;aspect-ratio:1;border-radius:50%;background:#fff"></span></div>`; }
+     default: return `<div style="width:100%;height:100%;background:${i.bg};border-radius:${i.r}px"></div>`;
+   }
+ }
+@@ -113,7 +129,7 @@ function box(i) { return `left:${i.x}px;top:${i.y}px;width:${i.w}px;height:${i.t
+ function drawCanvas() {
+   const cv = $('#cv');
+   cv.style.width = S.w + 'px'; cv.style.height = S.h + 'px'; cv.style.background = S.bg; fit();
+-  cv.innerHTML = S.items.map((i, n) => `<div class="el${n === sel ? ' sel' : ''}" data-i="${n}" style="${box(i)}">${inner(i)}</div>`).join('');
++  cv.innerHTML = S.items.map((i, n) => `<div class="el${n === sel ? ' sel' : ''}" data-i="${n}" style="${box(i)}">${inner(i)}${n === sel ? '<i class="rz"></i>' : ''}</div>`).join('');
+ }
+ 
+ /* ---------- панели ---------- */
+@@ -129,10 +145,11 @@ function drawRight() {
+     ['x', 'y', 'w', 'h'].map((k) => `<label>${k.toUpperCase()}<input type="number" data-p="${k}" value="${i[k]}"></label>`).join('') + '</div>';
+   FIELDS[i.type].forEach((k) => {
+     if (k === 'fs') h += `<label>${LBL[k]}<select data-p="fs">${FONTS.map((f) => `<option${f === i.fs ? ' selected' : ''}>${f}</option>`).join('')}</select></label>`;
++    else if (k === 'on') h += `<label>${LBL[k]}<select data-p="on"><option value="1"${+i.on ? ' selected' : ''}>Да</option><option value="0"${+i.on ? '' : ' selected'}>Нет</option></select></label>`;
+     else if (['color', 'bg', 'acc'].includes(k)) h += `<label>${LBL[k]}<input type="color" data-p="${k}" value="${i[k]}"></label>`;
+     else h += `<label>${LBL[k]}<input ${['v', 'r'].includes(k) ? 'type="number"' : ''} data-p="${k}" value="${esc(i[k])}"></label>`;
+   });
+-  h += '<button data-a="dup">Дублировать</button><button data-a="rm" style="color:var(--danger)">Удалить</button>';
++  h += '<div class="g2"><button data-a="up">Выше</button><button data-a="down">Ниже</button></div><button data-a="dup">Дублировать</button><button data-a="rm" style="color:var(--danger)">Удалить</button>';
+   r.innerHTML = h;
+ }
+ function drawTabs() {
+@@ -147,7 +164,7 @@ function fit() {
+   const st = $('#stage'), w = st.clientWidth - 24, h = st.clientHeight - 24;
+   if (w < 50 || h < 50) return;
+   K = Math.min(1, w / S.w, h / S.h);
+-  $('#cv').style.transform = `scale(${K})`;
++  $('#cv').style.transform = `scale(${K})`; $('#cv').style.setProperty('--ik', 1 / K);
+   const cw = $('#cvw'); cw.style.width = S.w * K + 'px'; cw.style.height = S.h * K + 'px';
+ }
+ function setDock(v) {
+@@ -179,7 +196,7 @@ function genC() {
+     } else if (i.type === 'arc') {
+       o += `    lv_arc_set_value(${n}, ${i.v});\n    lv_obj_set_style_arc_color(${n}, lv_color_hex(${hx(i.bg)}), LV_PART_MAIN);\n    lv_obj_set_style_arc_color(${n}, lv_color_hex(${hx(i.acc)}), LV_PART_INDICATOR);\n` + col(i.acc, 'LV_PART_KNOB');
+     } else if (i.type === 'switch') {
+-      o += col(i.bg, 'LV_PART_MAIN') + col(i.acc, '(uint32_t)LV_PART_INDICATOR | LV_STATE_CHECKED') + `    lv_obj_add_state(${n}, LV_STATE_CHECKED);\n`;
++      o += col(i.bg, 'LV_PART_MAIN') + col(i.acc, '(uint32_t)LV_PART_INDICATOR | LV_STATE_CHECKED') + (+i.on ? `    lv_obj_add_state(${n}, LV_STATE_CHECKED);\n` : '');
+     } else {
+       o += col(i.bg, 0) + `    lv_obj_set_style_radius(${n}, ${i.r}, 0);\n    lv_obj_set_style_border_width(${n}, 0, 0);\n    lv_obj_${v9 ? 'remove_flag' : 'clear_flag'}(${n}, LV_OBJ_FLAG_SCROLLABLE);\n`;
+     }
+@@ -205,46 +222,99 @@ function showCode() {
+ }
+ function refreshCode() { if (tab === 'ui.c' || tab === 'ui.h') showCode(); }
+ 
++/* ---------- история (Ctrl+Z / Ctrl+Shift+Z) ---------- */
++const snap = () => JSON.stringify({ ...S, app: '' }); /* app.c правится в CodeMirror со своей историей */
++let hist = [snap()], hp = 0, ht = 0;
++function commit(merge) {
++  save();
++  const j = snap(); if (j === hist[hp]) return;
++  if (merge && hp > 0 && Date.now() - ht < 700) hist[hp] = j; /* ввод цифр/текста — одна запись */
++  else { hist.length = hp + 1; hist.push(j); hp++; if (hist.length > 100) { hist.shift(); hp--; } }
++  ht = Date.now();
++}
++function restore(n) {
++  if (n < 0 || n >= hist.length) return;
++  hp = n; ht = 0; S = { ...JSON.parse(hist[hp]), app: S.app };
++  if (sel != null && sel >= S.items.length) sel = null;
++  $('#pname').value = S.name; $('#ver').value = S.ver; save(); all();
++}
++function dupSel() {
++  const s = S.items[sel]; if (!s) return;
++  S.items.push({ ...s, name: mk(s.type, {}, S.items).name, x: s.x + 12, y: s.y + 12 });
++  sel = S.items.length - 1; commit(); all();
++}
++function rmSel() { if (!S.items[sel]) return; S.items.splice(sel, 1); sel = null; commit(); all(); }
++function moveSel(d) { /* порядок слоёв = порядок создания в ui.c: позже — выше */
++  const j = sel + d; if (!S.items[sel] || j < 0 || j >= S.items.length) return;
++  [S.items[sel], S.items[j]] = [S.items[j], S.items[sel]]; sel = j; commit(); all();
++}
++
+ /* ---------- события ---------- */
+ $('#tabs').onclick = (e) => { const t = e.target.dataset.t; if (t) { tab = t; drawTabs(); } };
+ $('#left').onclick = (e) => {
+   const a = e.target.dataset.add, r = e.target.closest('[data-row]');
+-  if (a) { S.items.push(mk(a, { x: 20 + S.items.length * 8, y: 20 + S.items.length * 8 }, S.items)); sel = S.items.length - 1; save(); all(); setDock('right'); }
++  if (a) { S.items.push(mk(a, { x: 20 + S.items.length * 8, y: 20 + S.items.length * 8 }, S.items)); sel = S.items.length - 1; commit(); all(); setDock('right'); }
+   else if (r) { sel = +r.dataset.row; all(); setDock('right'); }
+ };
+ $('#right').onclick = (e) => {
+   const a = e.target.dataset.a;
+-  if (a === 'rm') { S.items.splice(sel, 1); sel = null; }
+-  else if (a === 'dup') { const c = { ...S.items[sel] }; c.x += 12; c.y += 12; S.items.push(c); sel = S.items.length - 1; c.name = mk(c.type, {}, S.items).name; }
+-  else return;
+-  save(); all();
++  if (a === 'rm') rmSel(); else if (a === 'dup') dupSel(); else if (a === 'up') moveSel(1); else if (a === 'down') moveSel(-1);
+ };
+ $('#left').oninput = (e) => {
+   const k = e.target.dataset.s; if (!k) return;
+-  S[k] = e.target.type === 'number' ? +e.target.value : e.target.value; save(); drawCanvas();
++  S[k] = e.target.type === 'number' ? +e.target.value : e.target.value; commit(true); drawCanvas();
+ };
+ $('#right').oninput = (e) => {
+   const k = e.target.dataset.p, i = S.items[sel]; if (!k || !i) return;
+-  const num = ['x', 'y', 'w', 'h', 'r', 'v', 'fs'].includes(k);
+-  i[k] = num ? +e.target.value : e.target.value;
+-  if (k === 'name') { i.name = e.target.value.replace(/[^A-Za-z0-9_]/g, '_') || i.type; }
+-  save(); drawCanvas(); refreshCode(); if (k === 'name') drawLeft();
++  if (k === 'name') i.name = e.target.value.replace(/[^A-Za-z0-9_]/g, '_');
++  else i[k] = ['x', 'y', 'w', 'h', 'r', 'v', 'fs', 'on'].includes(k) ? +e.target.value : e.target.value;
++  commit(true); drawCanvas(); refreshCode(); if (k === 'name') drawLeft();
++};
++$('#right').onchange = (e) => { /* имя проверяем по окончании ввода: уникальность, не с цифры, не ключевое слово */
++  if (e.target.dataset.p !== 'name' || !S.items[sel]) return;
++  S.items[sel].name = uname(S.items, sel, e.target.value); commit(); all();
+ };
+ let drag = null;
+ $('#cv').addEventListener('pointerdown', (e) => {
+-  const el = e.target.closest('.el');
++  const el = e.target.closest('.el'), rz = !!e.target.closest('.rz');
+   if (!el) { sel = null; all(); setDock('left'); return; }
+-  sel = +el.dataset.i; const i = S.items[sel]; drag = { x: e.clientX, y: e.clientY, ox: i.x, oy: i.y };
++  sel = +el.dataset.i; const i = S.items[sel];
++  drag = { rz, x: e.clientX, y: e.clientY, ox: i.x, oy: i.y, ow: i.w, oh: i.h, moved: false };
+   drawCanvas(); drawLeft(); drawRight(); setDock('right'); $('#cv').setPointerCapture(e.pointerId);
+ });
+ $('#cv').addEventListener('pointermove', (e) => {
+-  if (!drag) return; const i = S.items[sel];
+-  i.x = Math.round(drag.ox + (e.clientX - drag.x) / K); i.y = Math.round(drag.oy + (e.clientY - drag.y) / K);
+-  const el = $('#cv .sel'); el.style.left = i.x + 'px'; el.style.top = i.y + 'px';
++  if (!drag) return;
++  const i = S.items[sel], dx = (e.clientX - drag.x) / K, dy = (e.clientY - drag.y) / K;
++  if (dx || dy) drag.moved = true;
++  if (drag.rz) {
++    i.w = Math.max(8, Math.round(drag.ow + dx));
++    if (i.type === 'arc') i.h = i.w; else if (i.type !== 'label') i.h = Math.max(8, Math.round(drag.oh + dy));
++    drawCanvas();
++  } else {
++    i.x = Math.round(drag.ox + dx); i.y = Math.round(drag.oy + dy);
++    const el = $('#cv .sel'); el.style.left = i.x + 'px'; el.style.top = i.y + 'px';
++  }
++});
++const endDrag = () => { if (!drag) return; const m = drag.moved; drag = null; if (m) commit(); drawRight(); };
++$('#cv').addEventListener('pointerup', endDrag);
++$('#cv').addEventListener('pointercancel', endDrag);
++window.addEventListener('keydown', (e) => { /* не мешаем полям ввода и CodeMirror */
++  if (tab !== 'canvas' || (e.target.closest && e.target.closest('input,select,textarea,.cm-editor'))) return;
++  const k = e.key, low = k.toLowerCase(), mod = e.ctrlKey || e.metaKey;
++  if (mod && (low === 'z' || low === 'y')) { e.preventDefault(); restore(hp + (low === 'y' || e.shiftKey ? 1 : -1)); return; }
++  const i = S.items[sel]; if (!i) return;
++  if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); rmSel(); }
++  else if (mod && low === 'd') { e.preventDefault(); dupSel(); }
++  else if (k.startsWith('Arrow')) {
++    e.preventDefault(); const s = e.shiftKey ? 10 : 1;
++    if (k === 'ArrowLeft') i.x -= s; else if (k === 'ArrowRight') i.x += s; else if (k === 'ArrowUp') i.y -= s; else i.y += s;
++    commit(true); drawCanvas(); drawRight();
++  }
+ });
+-$('#cv').addEventListener('pointerup', () => { if (drag) { drag = null; save(); drawRight(); } });
+-$('#pname').oninput = (e) => { S.name = e.target.value; save(); };
+-$('#ver').onchange = (e) => { S.ver = +e.target.value; save(); refreshCode(); };
++$('#bUndo').onclick = () => restore(hp - 1);
++$('#bRedo').onclick = () => restore(hp + 1);
++$('#pname').oninput = (e) => { S.name = e.target.value; commit(true); };
++$('#ver').onchange = (e) => { S.ver = +e.target.value; commit(); refreshCode(); };
+ $('#bZip').onclick = () => {
+   const f = files(), z = {};
+   Object.keys(f).forEach((k) => { z[k] = strToU8(f[k]); });
+@@ -258,10 +328,10 @@ $('#bImp').onclick = () => $('#imp').click();
+ $('#imp').onchange = (e) => {
+   const f = e.target.files[0]; if (!f) return;
+   const r = new FileReader();
+-  r.onload = () => { try { const j = JSON.parse(r.result); if (!j.items) throw 0; S = j; sel = null; $('#pname').value = S.name; $('#ver').value = S.ver; save(); all(); } catch (x) { alert('Это не project.json из Мастерской'); } };
++  r.onload = () => { try { const j = JSON.parse(r.result); if (!j.items) throw 0; S = normalize(j); sel = null; $('#pname').value = S.name; $('#ver').value = S.ver; commit(); all(); } catch (x) { alert('Это не project.json из Мастерской'); } };
+   r.readAsText(f); e.target.value = '';
+ };
+-$('#bReset').onclick = () => { if (!confirm('Вернуть пример и стереть проект?')) return; S = fresh(); sel = null; $('#pname').value = S.name; $('#ver').value = S.ver; save(); all(); };
++$('#bReset').onclick = () => { if (!confirm('Вернуть пример и стереть проект?')) return; S = fresh(); sel = null; $('#pname').value = S.name; $('#ver').value = S.ver; commit(); all(); };
+ 
+ $('#dock').onclick = (e) => { if (e.target.dataset.d) setDock(e.target.dataset.d); };
+ window.addEventListener('resize', fit);
+diff --git a/src/style.css b/src/style.css
+index 3907714..ad36506 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -34,6 +34,7 @@ label{display:flex;flex-direction:column;gap:2px;color:var(--dim);font-size:12px
+ #cv{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;box-shadow:0 0 0 2px var(--line);border-radius:28px;touch-action:none}
+ .el{position:absolute;cursor:move;user-select:none}
+ .el.sel{outline:2px solid #fff;outline-offset:2px}
++.rz{position:absolute;right:0;bottom:0;width:18px;height:18px;border-radius:50%;background:var(--acc);border:2px solid #fff;cursor:nwse-resize;touch-action:none;transform:translate(50%,50%) scale(var(--ik,1))}
+ #codebox{flex:1;min-height:0;display:none}
+ #codebox .cm-editor{height:100%}
+ #codebox .cm-scroller{overflow:auto}
